@@ -6,6 +6,17 @@ const scope={app:{project,projects:{numProjects:1,0:project}},File:function(p){t
 vm.createContext(scope);vm.runInContext(fs.readFileSync(require('path').join(__dirname,'../host.jsx'),'utf8'),scope);
 function call(method,args){const r=JSON.parse(scope.RussianCaptions.dispatch(method,args||{}));assert.equal(r.ok,true,r.error);return r.result;}
 const context=call('inspect');
+// "Save As" can preserve both sequenceID and projectItem.nodeId across projects.
+const copySeq={...seq,projectItem:{...seq.projectItem}};
+const copy={...project,path:'C:/copy.prproj',activeSequence:copySeq,sequences:{numSequences:1,0:copySeq}};
+scope.app.projects={numProjects:2,0:copy,1:project};
+assert.equal(call('target').projectPath,project.path);
+scope.app.project={...copy,activeSequence:{...copySeq,projectItem:{...copySeq.projectItem}}};
+assert.equal(call('inspect').projectPath,copy.path);
+assert.equal(JSON.parse(scope.RussianCaptions.dispatch('apply',{context,jobId:'wrong-project'})).ok,false);
+assert.equal(added.length,0);
+scope.app.project=project;
+scope.app.projects={numProjects:1,0:project};
 for(const position of [0,47.5,95.9]){cursor=position;assert.equal(call('inspect').fingerprint,context.fingerprint);exported.length=0;call('export',{context,audio:'C:/new.wav',preset:'C:/speech.epr',scope:'all'});assert.equal(exported[0].range,0);call('apply',{context,srt:'C:/test.srt',jobId:'at-'+position});assert.equal(added.at(-1).start,0);assert.equal(cursor,position);}
 exported.length=0;call('export',{context,audio:'C:/new.wav',preset:'C:/speech.epr',scope:'inout',offset:10,rangeEnd:20});assert.equal(exported[0].range,1);
 console.log('PASS: cursor 0 / 47.5 / 95.9 does not invalidate recognition or shift caption-track start; full sequence ignores In/Out; explicit In/Out retains its range.');

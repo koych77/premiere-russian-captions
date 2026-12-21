@@ -19,6 +19,9 @@ def emit(kind, **data):
 
 
 def configure_runtime():
+    # Embedded Python uses python311._pth and omits the script's directory.
+    if str(BASE) not in sys.path:
+        sys.path.insert(0, str(BASE))
     os.environ['HF_HUB_OFFLINE'] = '1'
     os.environ['HF_HUB_DISABLE_TELEMETRY'] = '1'
     portable = BASE / 'runtime' / 'Lib' / 'site-packages' / 'nvidia'
@@ -77,44 +80,59 @@ def transcribe(source, output_dir, device='auto', width=32, language='ru', speak
     if not (MODEL / 'model.bin').is_file():
         raise FileNotFoundError(f'Не найдена локальная модель: {MODEL}')
     output_dir.mkdir(parents=True, exist_ok=True)
-    actual_device = ('cuda' if ctranslate2.get_cuda_device_count() else 'cpu') if device == 'auto' else device
-    emit('status', message=f'Загрузка модели — {"видеокарта NVIDIA" if actual_device == "cuda" else "процессор"}…')
-    def load_model(target):
-        return WhisperModel(str(MODEL), device=target,
-                            compute_type='int8_float16' if target == 'cuda' else 'int8',
-                            cpu_threads=max(1, min(8, (os.cpu_count() or 4) // 2)),
-                            local_files_only=True)
-    try:
-        model = load_model(actual_device)
-    except (RuntimeError, OSError):
-        if device != 'auto' or actual_device != 'cuda':
-            raise
-        emit('status', message='Видеокарта недоступна. Продолжаю на процессоре…')
-        actual_device = 'cpu'
-        model = load_model(actual_device)
     started = time.monotonic()
     turns = []
     if speakers:
-        from speakers import detect_turns
         emit('status', message='Определяю смену говорящих…')
-        turns = detect_turns(source, progress=lambda fraction: emit(
-            'progress', percent=int(fraction * 15), message='Разделение говорящих'))
-    segments, info = model.transcribe(str(source), language=None if language == 'auto' else language, task='transcribe',
-        beam_size=5, word_timestamps=True, vad_filter=True,
-        vad_parameters={'min_silence_duration_ms': 500},
-        condition_on_previous_text=False, hallucination_silence_threshold=1.0)
-    emit('status', message=f'Распознавание речи ({info.language}): {info.duration:.1f} сек.')
-    captions, transcript, raw = [], [], []
-    for segment in segments:
-        captions.extend(captions_for_segment(segment, width))
-        transcript.append(segment.text.strip())
-        raw.append(asdict(segment))
-        emit('progress', percent=min(99, 15 + int(segment.end / max(info.duration, 0.001) * 84)),
-             message=segment.text.strip())
+        try:
+            from speakers import detect_turns, assign_words
+            turns = detect_turns(source, progress=lambda fraction: emit(
+                'progress', percent=int(fraction * 15), message='Разделение говорящих'))
+        except (ImportError, RuntimeError, OSError, ValueError) as error:
+            emit('warning', message=f'Продолжаю без разделения говорящих. {error}')
+
+    def recognize(target):
+        emit('status', message=f'Загрузка модели — {"видеокарта NVIDIA" if target == "cuda" else "процессор"}…')
+        model = WhisperModel(str(MODEL), device=target,
+                             compute_type='int8_float16' if target == 'cuda' else 'int8',
+                             cpu_threads=max(1, min(8, (os.cpu_count() or 4) // 2)),
+                             local_files_only=True)
+        segments, info = model.transcribe(
+            str(source), language=None if language == 'auto' else language, task='transcribe',
+            beam_size=5, word_timestamps=True, vad_filter=True,
+            vad_parameters={'min_silence_duration_ms': 500},
+            condition_on_previous_text=False, hallucination_silence_threshold=1.0)
+        emit('status', message=f'Распознавание речи ({info.language}): {info.duration:.1f} сек.')
+        captions, transcript, raw = [], [], []
+        for segment in segments:
+            captions.extend(captions_for_segment(segment, width))
+            transcript.append(segment.text.strip())
+            raw.append(asdict(segment))
+            emit('progress', percent=min(99, 15 + int(segment.end / max(info.duration, 0.001) * 84)),
+                 message=segment.text.strip())
+        return info, captions, transcript, raw
+
+    actual_device = device
+    if device == 'auto':
+        try:
+            actual_device = 'cuda' if ctranslate2.get_cuda_device_count() else 'cpu'
+        except (RuntimeError, OSError):
+            actual_device = 'cpu'
+    # Whisper can fail while iterating segments. Restart with empty results.
+    result = None
+    try:
+        result = recognize(actual_device)
+    except (RuntimeError, OSError) as error:
+        if device != 'auto' or actual_device != 'cuda':
+            raise
+        emit('warning', message=f'Повторяю распознавание на процессоре. {error}')
+        actual_device = 'cpu'
+    if result is None:
+        result = recognize(actual_device)
+    info, captions, transcript, raw = result
     if not captions:
         raise RuntimeError('Речь не обнаружена. Проверьте звуковую дорожку выбранного файла.')
-    if speakers:
-        from speakers import assign_words
+    if turns:
         assign_words(raw, turns)
     stem = source.stem + '.' + info.language
     suffix = 0

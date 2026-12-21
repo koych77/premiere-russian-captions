@@ -15,17 +15,42 @@ var RussianCaptions = (function () {
         if (!app.project) throw new Error('Откройте проект Premiere.');
         var active=app.project.activeSequence;
         if(!active)return app.project;
-        var owners=[],exact=[],activeNode=active.projectItem?String(active.projectItem.nodeId):'';
+        var owners=[],exact=[],sameObject=[],sameTree=[];
+        var item=active.projectItem,activeNode=item?String(item.nodeId):'';
         for(var i=0;i<app.projects.numProjects;i++){
             var p=app.projects[i];
             for(var j=0;j<p.sequences.numSequences;j++){
                 var s=p.sequences[j];
-                if(s.sequenceID===active.sequenceID){owners.push(p);if(activeNode&&s.projectItem&&String(s.projectItem.nodeId)===activeNode)exact.push(p);}
+                if(s.sequenceID!==active.sequenceID)continue;
+                owners.push(p);
+                var candidate=s.projectItem;
+                if(s===active || (item && candidate===item))sameObject.push(p);
+                if(activeNode && candidate && String(candidate.nodeId)===activeNode)exact.push(p);
+                if(item && item.treePath && candidate && candidate.treePath===item.treePath)sameTree.push(p);
             }
         }
-        if(exact.length===1)return exact[0];
         if(owners.length===1)return owners[0];
-        throw new Error('Не удалось однозначно определить проект активного эпизода. Закройте лишнюю копию проекта и повторите.');
+        if(sameObject.length===1)return sameObject[0];
+        if(exact.length===1)return exact[0];
+        if(sameTree.length===1)return sameTree[0];
+        if(!owners.length)throw new Error('Выберите эпизод на таймлайне и дождитесь загрузки проекта.');
+        // Copies may retain both Premiere IDs. Match the timeline before using the focused project.
+        var matches=[],activeEdit=fingerprint(active);
+        for(var k=0;k<owners.length;k++){
+            var owner=owners[k];
+            for(var n=0;n<owner.sequences.numSequences;n++){
+                var seq=owner.sequences[n];
+                if(seq.sequenceID===active.sequenceID && seq.name===active.name && fingerprint(seq)===activeEdit){
+                    matches.push(owner);
+                    break;
+                }
+            }
+        }
+        if(matches.length===1)return matches[0];
+        for(var m=0;m<matches.length;m++){
+            if(matches[m].path && matches[m].path===app.project.path)return matches[m];
+        }
+        throw new Error('Выберите вкладку нужного проекта и его эпизод на таймлайне.');
     }
     function fingerprint(s,audioOnly) {
         var data=audioOnly?[String(s.timebase),String(s.zeroPoint)]:[String(s.end),String(s.timebase),String(s.zeroPoint)];

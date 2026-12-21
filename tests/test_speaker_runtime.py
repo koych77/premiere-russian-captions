@@ -1,6 +1,6 @@
 """Exercise the installed/bundled speaker runtime without network or user audio."""
 import argparse
-import sys
+import runpy
 import tempfile
 import wave
 from pathlib import Path
@@ -8,7 +8,8 @@ from pathlib import Path
 parser = argparse.ArgumentParser()
 parser.add_argument('engine', type=Path)
 args = parser.parse_args()
-sys.path.insert(0, str(args.engine.resolve()))
+engine = runpy.run_path(str(args.engine / 'transcribe.py'))
+engine['configure_runtime']()
 from speakers import detect_turns
 
 with tempfile.TemporaryDirectory() as temporary:

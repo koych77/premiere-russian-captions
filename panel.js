@@ -80,14 +80,51 @@ async function refresh(quiet){if(busy||refreshing)return;refreshing=true;try{
  const current=await host(quiet===true?'target':'inspect');if(busy)return;
  const changed=contextKey(current)!==contextKey(context);if(changed){closeDialog();saveJob();context=current;restoreSession(remembered(current));showContext();status(job?'Открыт «'+current.name+'». Восстановлен текст этого эпизода.':'Открыт «'+current.name+'». Можно распознать речь.');}else{context=current;showContext();if(quiet!==true)status('Активный эпизод: «'+current.name+'».');}syncApply();
  }catch(e){if(busy)return;const hadContext=!!context;if(hadContext){saveJob();context=null;restoreSession(null);}showContext();syncApply();if(hadContext||quiet!==true)status(e.message,true);}finally{refreshing=false;}}
-function runProcess(exe,args,onEvent){return new Promise((resolve,reject)=>{let output='',errors='';const proc=spawn(exe,args,{windowsHide:true,shell:false,env:Object.assign({},process.env,{PYTHONUTF8:'1',HF_HUB_OFFLINE:'1',HF_HUB_DISABLE_TELEMETRY:'1'})});child=proc;proc.stdout.setEncoding('utf8');proc.stderr.setEncoding('utf8');let buffer='';proc.stdout.on('data',chunk=>{output+=chunk;if(onEvent){buffer+=chunk;const lines=buffer.split('\n');buffer=lines.pop();lines.forEach(line=>{try{onEvent(JSON.parse(line));}catch(e){record('parse',line);}});}});proc.stderr.on('data',chunk=>{errors=(errors+chunk).slice(-4000);});proc.on('error',reject);proc.on('close',code=>{child=null;if(onEvent&&buffer.trim()){try{onEvent(JSON.parse(buffer));}catch(e){}}if(cancelled)reject(new Error('Обработка остановлена.'));else if(code!==0)reject(new Error(errors||'Обработка завершилась с ошибкой.'));else resolve(output);});});}
+function runProcess(exe,args,onEvent){
+ return new Promise((resolve,reject)=>{
+  const proc=spawn(exe,args,{windowsHide:true,shell:false,env:Object.assign({},process.env,{
+   PYTHONUTF8:'1',HF_HUB_OFFLINE:'1',HF_HUB_DISABLE_TELEMETRY:'1'
+  })});
+  // A background MOGRT scan must never replace the cancellable recognition process.
+  if(onEvent)child=proc;
+  let output='',errors='',buffer='',failure='';
+  function handleLine(line){
+   if(!line.trim())return;
+   let event;
+   try{event=JSON.parse(line);}catch(e){record('parse',line);return;}
+   if(event.type==='error')failure=event.message;
+   onEvent(event);
+  }
+  proc.stdout.setEncoding('utf8');
+  proc.stderr.setEncoding('utf8');
+  proc.stdout.on('data',chunk=>{
+   if(!onEvent){output+=chunk;return;}
+   const lines=(buffer+chunk).split('\n');
+   buffer=lines.pop();
+   lines.forEach(handleLine);
+  });
+  proc.stderr.on('data',chunk=>{errors=(errors+chunk).slice(-4000);});
+  proc.on('error',reject);
+  proc.on('close',code=>{
+   if(child===proc)child=null;
+   if(onEvent)handleLine(buffer);
+   if(onEvent&&cancelled)return reject(new Error('Обработка остановлена.'));
+   if(failure||code!==0)return reject(new Error(failure||errors.trim()||'Движок распознавания остановился. Код '+code));
+   resolve(output);
+  });
+ });
+}
 function newJob(ctx){const id=Date.now()+'-'+require('crypto').randomBytes(3).toString('hex');const name=ctx.name.replace(/[<>:"/\\|?*\x00-\x1f]/g,'_').slice(0,50).replace(/[. ]+$/,'')||'Эпизод';const dir=path.join(path.dirname(ctx.projectPath),'Русские субтитры',name+'-'+id);fs.mkdirSync(dir,{recursive:true});return{id,dir,context:ctx,mode,offset:0,revision:0};}
 async function transcribe(){if(busy)return;cancelled=false;setBusy(true);let audio,ready=false;try{
  const inspected=await host('inspect');if(contextKey(inspected)!==contextKey(context)){saveJob();context=inspected;restoreSession(remembered(context));showContext();setBusy(true);}else context=inspected;const next=newJob(context);next.scope=settings.scope;if(settings.scope==='inout'){if(context.inPoint<0||context.outPoint<=context.inPoint||context.outPoint>context.duration+.1)throw new Error('Установите корректные точки In и Out внутри эпизода.');next.offset=context.inPoint;}
- audio=path.join(next.dir,'audio.wav');status('Подготовка звука… Premiere может быть занят.');$('progress').value=4;await host('export',{context,audio,preset:path.join(root,'presets','speech.wav.epr'),scope:settings.scope,offset:next.offset,rangeEnd:context.outPoint});if(cancelled)throw new Error('Остановлено.');let done,error;
- await runProcess(python,['-u',path.join(engine,'transcribe.py'),audio,'--output-dir',next.dir,'--width',String(settings.width),'--device',settings.device,'--language',settings.language||'ru',...(settings.speakers?['--speakers']:[])],event=>{if(event.type==='progress'){$('progress').value=10+event.percent*.85;log(event.message);}if(event.type==='status')status(event.message);if(event.type==='done')done=event;if(event.type==='error')error=event.message;});
- if(!done)throw new Error(error||'Результат распознавания не получен.');const data=readJSON(done.srt.replace(/\.srt$/,'.json'));next.originalWords=C.fromSegments(data.segments,next.offset);history.clear();captions=C.groupWords(next.originalWords,settings);job=next;selected=0;saveJob();renderEditor();status('Текст готов. Добавляю субтитры…');$('progress').value=100;ready=true;
- }catch(e){status(e.message,true);}finally{if(audio&&fs.existsSync(audio))fs.unlinkSync(audio);setBusy(false);}if(ready&&settings.output==='captions')await apply();}
+ audio=path.join(next.dir,'audio.wav');status('Подготовка звука… Premiere может быть занят.');$('progress').value=4;await host('export',{context,audio,preset:path.join(root,'presets','speech.wav.epr'),scope:settings.scope,offset:next.offset,rangeEnd:context.outPoint});if(cancelled)throw new Error('Остановлено.');let done;
+ await runProcess(python,['-u',path.join(engine,'transcribe.py'),audio,'--output-dir',next.dir,'--width',String(settings.width),'--device',settings.device,'--language',settings.language||'ru',...(settings.speakers?['--speakers']:[])],event=>{if(event.type==='progress'){$('progress').value=10+event.percent*.85;log(event.message);}if(event.type==='status')status(event.message);if(event.type==='done')done=event;if(event.type==='warning'){log(event.message);record('recognition-warning',event.message);status(event.message);}});
+ if(!done)throw new Error('Результат распознавания не получен.');const data=readJSON(done.srt.replace(/\.srt$/,'.json'));next.originalWords=C.fromSegments(data.segments,next.offset);history.clear();captions=C.groupWords(next.originalWords,settings);job=next;selected=0;saveJob();renderEditor();status('Текст готов. Добавляю субтитры…');$('progress').value=100;ready=true;
+ }catch(e){status(e.message,true);}finally{
+  try{if(audio&&fs.existsSync(audio))fs.unlinkSync(audio);}
+  catch(e){record('cleanup-error',e.message);}
+  finally{setBusy(false);}
+ }if(ready&&settings.output==='captions')await apply();}
 async function loadLast(){if(!native||busy)return;await refresh(true);if(!context)return;const saved=remembered(context);if(!saved){status('Для активного эпизода пока нет сохранённого текста.',true);return;}restoreSession(saved);status('Восстановлен текст активного эпизода «'+context.name+'».');}
 async function apply(){if(busy)return;cancelled=false;setBusy(true);const previousJob=job;try{
  const current=await host('inspect');if(mode==='titles'){context=current;job=newJob(current);}else{if(!job)throw new Error('Сначала распознай речь.');context=job.context;if(current.sequenceID!==context.sequenceID||current.projectPath!==context.projectPath)throw new Error('Открой эпизод «'+context.name+'» перед применением.');if(settings.output==='captions'&&context.audioFingerprint){if(current.audioFingerprint!==context.audioFingerprint)throw new Error('Звуковой монтаж изменился. Распознай обновлённую речь. Курсор можно оставлять в любом месте.');job.context=current;context=current;}else if(current.fingerprint!==context.fingerprint)throw new Error('Монтаж изменился после распознавания. Распознай обновлённую речь; позиция курсора не имеет значения.');}

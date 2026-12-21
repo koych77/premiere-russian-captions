@@ -15,7 +15,33 @@ const presets=[
 function stripPunctuation(text){return Array.from(text).filter((c,i,a)=>{if(/[.,:]/.test(c)&&/\d/.test(a[i-1]||'')&&/\d/.test(a[i+1]||''))return true;if(/[-'’]/.test(c)&&/[\p{L}\p{N}]/u.test(a[i-1]||'')&&/[\p{L}\p{N}]/u.test(a[i+1]||''))return true;return !/\p{P}/u.test(c);}).join('').replace(/[^\S\n]+/g,' ').trim();}
 function formatWords(words,s){let beginning=true;return words.map(w=>{const original=w.text;let text=original;if(s.letterCase==='lower')text=text.toLocaleLowerCase('ru');if(s.letterCase==='upper')text=text.toLocaleUpperCase('ru');if(s.letterCase==='sentence'&&beginning)text=text.replace(/\p{L}/u,c=>c.toLocaleUpperCase('ru'));if(/\p{L}/u.test(original))beginning=false;if(/[.!?…][»”"')\]]*$/.test(original))beginning=true;if(s.punctuation==='remove')text=stripPunctuation(text);return Object.assign({},w,{text});});}
 function wrap(text,width){const lines=[''];text.split(/\s+/).filter(Boolean).forEach(w=>{const n=lines.length-1;if(lines[n]&&lines[n].length+w.length+1>width)lines.push(w);else lines[n]+=(lines[n]?' ':'')+w;});return lines.join('\n');}
-function fromSegments(segments,offset){const words=[];offset=offset||0;(segments||[]).forEach(s=>{const list=s.words&&s.words.length?s.words:String(s.text).trim().split(/\s+/).map((word,i,a)=>({word,start:s.start+(s.end-s.start)*i/a.length,end:s.start+(s.end-s.start)*(i+1)/a.length}));list.forEach(w=>{if(String(w.word).trim())words.push({text:String(w.word).trim(),start:Number(w.start)+offset,end:Number(w.end)+offset,speaker:w.speaker==null?s.speaker:w.speaker,probability:w.probability});});});return words;}
+function fromSegments(segments,offset=0){
+ const words=[];
+ for(const segment of segments||[]){
+  const list=segment.words&&segment.words.length?segment.words:
+   String(segment.text).trim().split(/\s+/).map((word,i,a)=>({
+    word,start:segment.start+(segment.end-segment.start)*i/a.length,
+    end:segment.start+(segment.end-segment.start)*(i+1)/a.length
+   }));
+  let previous=null;
+  for(const w of list){
+   const text=String(w.word).trim();
+   if(!text)continue;
+   const word={text,start:Number(w.start)+offset,end:Number(w.end)+offset,
+    speaker:w.speaker==null?segment.speaker:w.speaker,probability:w.probability};
+   // Whisper can return the hyphenated suffix as a separate timestamped token.
+   if(previous && /^[-‑]\p{L}/u.test(w.word) && /\p{L}$/u.test(previous.text) &&
+      !speakerChange(previous,word) && Math.abs(word.start-previous.end)<0.1){
+    previous.text+=text;
+    previous.end=word.end;
+    continue;
+   }
+   words.push(word);
+   previous=word;
+  }
+ }
+ return words;
+}
 function speakerChange(a,b){return a&&b&&a.speaker!=null&&b.speaker!=null&&a.speaker!==b.speaker;}
 function groupWords(words,s){const result=[];let group=[];const maxWords=s.layout==='word'?1:Math.max(1,Math.min(30,Number(s.words)||5));const pause=Number.isFinite(Number(s.pause))?Math.max(.1,Number(s.pause)):.65;function flush(){if(!group.length)return;result.push({id:'c'+result.length,start:group[0].start,end:group[group.length-1].end,words:group.map(w=>Object.assign({},w)),text:group.map(w=>w.text).join(' '),selected:true});group=[];}words.forEach(w=>{const previous=group[group.length-1];if(group.length&&(group.length>=maxWords||group.some(x=>speakerChange(x,w))||(s.splitPauses!==false&&w.start-previous.end>pause)))flush();group.push(w);if(/[.!?…][»”"')\]]*$/.test(w.text))flush();});flush();return result;}
 function editCaption(c,text){
