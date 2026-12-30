@@ -1,20 +1,40 @@
 (function(){
 'use strict';
-const button=document.getElementById('check-updates'),note=document.getElementById('update-status'),auto=document.getElementById('auto-updates');
-if(typeof window.__adobe_cep__==='undefined'){button.disabled=true;note.textContent='Обновления доступны внутри Premiere.';return;}
-const fs=require('fs'),path=require('path'),root=new CSInterface().getSystemPath(SystemPath.EXTENSION),api=require(path.join(root,'updater.js'));
-const config=JSON.parse(fs.readFileSync(path.join(root,'release.json'),'utf8')),stateDir=path.join(window.CaptionRuntime.engine,'premiere-panel'),prefsFile=path.join(stateDir,'updates.json');
-let prefs={automatic:true,lastCheck:0},release=null,downloaded=null,working=false;
-try{Object.assign(prefs,JSON.parse(fs.readFileSync(prefsFile,'utf8')));}catch(e){}
-auto.checked=prefs.automatic;document.querySelector('.version').textContent=config.version;
-function save(){fs.writeFileSync(prefsFile,JSON.stringify(prefs));}
-auto.onchange=()=>{prefs.automatic=auto.checked;save();};
-async function check(){release=await api.check(config);prefs.lastCheck=Date.now();save();note.textContent=release?'Доступна версия '+release.version+'. Настройки и тексты сохранятся.':'Установлена актуальная версия '+config.version+'.';button.textContent=release?'Скачать обновление':'Проверить обновления';}
-button.onclick=async()=>{if(working)return;if(window.RussianCaptionsPanel.getState().busy){note.textContent='Дождись завершения обработки.';return;}working=true;button.disabled=true;try{
- if(downloaded){require('child_process').spawn(downloaded,[],{detached:true,stdio:'ignore',windowsHide:false}).unref();note.textContent='Установщик открыт. Сохрани проекты и закрой Premiere для обновления.';}
- else if(release){downloaded=await api.download(release,path.join(stateDir,'updates'),percent=>{note.textContent='Загрузка обновления: '+percent+'%';});note.textContent='Файл проверен. Сохрани проекты: для установки нужно закрыть Premiere.';button.textContent='Открыть установщик';}
- else await check();
- }catch(e){note.textContent=e.message;}finally{working=false;button.disabled=false;}};
-note.textContent='Версия '+config.version+' · GitHub Releases';
-if(prefs.automatic&&Date.now()-prefs.lastCheck>24*3600*1000)setTimeout(()=>{if(!working){working=true;button.disabled=true;check().catch(()=>{note.textContent='Не удалось проверить обновления. Можно повторить вручную.';}).finally(()=>{working=false;button.disabled=false;});}},6000);
+if(typeof window.__adobe_cep__==='undefined'||!window.RussianCaptionsPanel)return;
+const fs=require('fs'),path=require('path');
+const root=new CSInterface().getSystemPath(SystemPath.EXTENSION);
+const config=JSON.parse(fs.readFileSync(path.join(root,'release.json'),'utf8'));
+const api=require(path.join(root,'updater.js'));
+const state=path.join(window.CaptionRuntime.engine,'premiere-panel');
+const prefs=path.join(state,'updates.json');
+const worker=fs.readFileSync(path.join(root,'install-update.ps1'),'utf8').replace(/^\uFEFF/,'');
+const shell=path.join(process.env.SystemRoot,'System32','WindowsPowerShell','v1.0','powershell.exe');
+let busy=false,last=0;
+function enabled(){
+    if(!fs.existsSync(prefs))return true;
+    return JSON.parse(fs.readFileSync(prefs,'utf8').replace(/^\uFEFF/,'')).automatic!==false;
+}
+function report(text){
+    try{fs.appendFileSync(path.join(state,'updates.log'),new Date().toISOString()+' '+text+'\n');}catch(ignore){}
+}
+async function check(){
+    if(busy||window.RussianCaptionsPanel.getState().busy||Date.now()-last<30*60*1000)return;
+    busy=true;
+    try{
+        if(!enabled())return;
+        last=Date.now();
+        const next=await api.check(config);
+        if(!next||!enabled())return;
+        const env=Object.assign({},process.env,{
+            RC_VERSION:next.version,RC_DIGEST:next.sha256,RC_SIZE:String(next.size),
+            RC_CONFIG:path.join(root,'release.json'),RC_STATE:state
+        });
+        const child=require('child_process').spawn(shell,['-NoProfile','-NonInteractive','-Command',worker],
+            {env,detached:true,stdio:'ignore',windowsHide:true,shell:false});
+        child.on('error',e=>report(e.message));
+        child.unref();
+    }catch(e){report(e.message);}finally{busy=false;}
+}
+const first=setTimeout(check,6500),loop=setInterval(check,60000);
+window.addEventListener('beforeunload',()=>{clearTimeout(first);clearInterval(loop);});
 }());

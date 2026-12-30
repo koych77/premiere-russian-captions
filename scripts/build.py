@@ -11,9 +11,9 @@ import urllib.request
 import zipfile
 
 ROOT = Path(__file__).resolve().parents[1]
-PANEL_FILES = ['index.html', 'style.css', 'core.js', 'editor-state.js', 'renderer.js', 'panel.js',
-               'fonts.js', 'font_catalog.py', 'mogrt_catalog.py', 'host.jsx',
-               'runtime.js', 'updater.js', 'updates-ui.js', 'release.json']
+PANEL_FILES = ['index.html', 'style.css', 'core.js', 'editor-state.js', 'panel.js',
+               'host.jsx',
+               'runtime.js', 'release.json', 'updater.js', 'updates-ui.js', 'install-update.ps1']
 
 
 def build(existing_packages=None):
@@ -27,7 +27,7 @@ def build(existing_packages=None):
     panel.mkdir()
     for name in PANEL_FILES:
         shutil.copy2(ROOT / name, panel / name)
-    for name in ['lib', 'presets', 'CSXS', 'assets/icons']:
+    for name in ['lib', 'presets', 'CSXS']:
         shutil.copytree(ROOT / name, panel / name)
     for name in ['transcribe.py', 'speakers.py', 'render_video.py']:
         shutil.copy2(ROOT / 'engine' / name, stage / name)

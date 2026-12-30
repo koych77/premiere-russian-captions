@@ -2,7 +2,7 @@
 from pathlib import Path
 
 
-def detect_turns(source, model_dir=None, progress=None):
+def detect_turns(source, model_dir=None, progress=None, count=-1):
     import sherpa_onnx
     from faster_whisper.audio import decode_audio
     folder = Path(model_dir or Path(__file__).resolve().parent / 'models' / 'speakers')
@@ -16,7 +16,7 @@ def detect_turns(source, model_dir=None, progress=None):
                 model=str(segmentation)), num_threads=2),
         embedding=sherpa_onnx.SpeakerEmbeddingExtractorConfig(
             model=str(embedding), num_threads=2),
-        clustering=sherpa_onnx.FastClusteringConfig(num_clusters=-1, threshold=0.5),
+        clustering=sherpa_onnx.FastClusteringConfig(num_clusters=count, threshold=0.5),
         min_duration_on=0.2, min_duration_off=0.3)
     if not config.validate():
         raise RuntimeError('Не удалось загрузить модели разделения говорящих.')

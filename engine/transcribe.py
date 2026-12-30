@@ -69,7 +69,7 @@ def captions_for_segment(segment, width):
     return captions
 
 
-def transcribe(source, output_dir, device='auto', width=32, language='ru', speakers=False):
+def transcribe(source, output_dir, device='auto', width=32, language='ru', speakers=False, speaker_count=-1):
     configure_runtime()
     import ctranslate2
     from faster_whisper import WhisperModel
@@ -86,7 +86,7 @@ def transcribe(source, output_dir, device='auto', width=32, language='ru', speak
         emit('status', message='Определяю смену говорящих…')
         try:
             from speakers import detect_turns, assign_words
-            turns = detect_turns(source, progress=lambda fraction: emit(
+            turns = detect_turns(source, count=speaker_count, progress=lambda fraction: emit(
                 'progress', percent=int(fraction * 15), message='Разделение говорящих'))
         except (ImportError, RuntimeError, OSError, ValueError) as error:
             emit('warning', message=f'Продолжаю без разделения говорящих. {error}')
@@ -170,9 +170,10 @@ if __name__ == '__main__':
     parser.add_argument('--width', type=int, default=32)
     parser.add_argument('--language', choices=['ru', 'auto', 'en', 'uk', 'de', 'fr', 'es', 'it', 'tr', 'zh'], default='ru')
     parser.add_argument('--speakers', action='store_true')
+    parser.add_argument('--speaker-count', type=int, choices=[-1, *range(2, 9)], default=-1)
     args = parser.parse_args()
     try:
-        transcribe(args.source, args.output_dir or str(Path(args.source).parent), args.device, args.width, args.language, args.speakers)
+        transcribe(args.source, args.output_dir or str(Path(args.source).parent), args.device, args.width, args.language, args.speakers, args.speaker_count)
     except Exception as error:
         emit('error', message=str(error))
         sys.exit(1)

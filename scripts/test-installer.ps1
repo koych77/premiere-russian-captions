@@ -8,6 +8,9 @@ function Install-Test {
     if ($process.ExitCode -ne 0) { throw "Installer failed: $($process.ExitCode)" }
 }
 Install-Test
+foreach($f in 'updates-ui.js','updater.js','install-update.ps1','release.json'){
+    if(!(Test-Path -LiteralPath (Join-Path $panelRoot $f))){throw "Updater file missing $f"}
+}
 $python = Join-Path $installRoot 'runtime\python.exe'
 if (!(Test-Path (Join-Path $panelRoot 'CSXS\manifest.xml'))) { throw 'Panel was not installed' }
 & $python "$PSScriptRoot\..\tests\test_renderer.py"

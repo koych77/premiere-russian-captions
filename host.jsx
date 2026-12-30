@@ -131,72 +131,6 @@ var RussianCaptions = (function () {
         return {name:s.name,sequenceID:s.sequenceID,importedNodeId:imported.nodeId};
     }
     function seconds(value){var t=new Time();t.seconds=value;return t;}
-    function importMedia(path){
-        var p=project(),file=new File(path);if(!file.exists)throw new Error('Не найден результат: '+path);
-        var item=findMedia(p.rootItem,file.fsName);if(item)return item;
-        var bin=null;for(var i=0;i<p.rootItem.children.numItems;i++){var b=p.rootItem.children[i];if(b.type===2&&b.name==='Русские субтитры'){bin=b;break;}}
-        if(!bin)bin=p.rootItem.createBin('Русские субтитры');
-        if(!p.importFiles([file.fsName],true,bin,false))throw new Error('Не удалось импортировать графику.');
-        item=findMedia(bin,file.fsName);if(!item)throw new Error('Графика не найдена после импорта.');return item;
-    }
-    function emptyTrack(s){
-        var highest=-1;for(var t=0;t<s.videoTracks.numTracks;t++)if(s.videoTracks[t].clips.numItems>0)highest=t;
-        for(var i=highest+1;i<s.videoTracks.numTracks;i++)if(s.videoTracks[i].clips.numItems===0)return i;
-        throw new Error('Добавьте пустую видеодорожку над видео и повторите.');
-    }
-    function addOverlay(args){
-        var s=resolve(args.context),item=importMedia(args.path),trackIndex=-1,old=null;
-        if(args.previous){
-            for(var t=0;t<s.videoTracks.numTracks;t++)for(var c=0;c<s.videoTracks[t].clips.numItems;c++){
-                var clip=s.videoTracks[t].clips[c];
-                if(clip.nodeId===args.previous.nodeId){
-                    if(new File(clip.projectItem.getMediaPath()).fsName.toLowerCase()!==new File(args.previous.path).fsName.toLowerCase())throw new Error('Предыдущая графика была заменена вручную.');
-                    if(Math.abs(clip.start.seconds-args.previous.start)>.04||Math.abs(clip.end.seconds-args.previous.end)>.04)throw new Error('Предыдущая графика обрезана или перемещена. Создайте новый результат.');
-                    if(s.videoTracks[t].clips.numItems!==1)throw new Error('На дорожке появились другие клипы. Для обновления оставьте на ней только нашу графику.');
-                    trackIndex=t;old=clip;
-                }
-            }
-            if(!old)throw new Error('Предыдущая графика удалена. Начните новое распознавание или создайте титр.');
-        }
-        if(trackIndex<0)trackIndex=emptyTrack(s);
-        var oldItem=old?old.projectItem:null,oldStart=old?old.start.seconds:0,oldEnd=old?old.end.seconds:0;
-        if(old)old.remove(false,true);
-        try{
-            s.videoTracks[trackIndex].overwriteClip(item,args.start);
-            var created=null;for(var j=0;j<s.videoTracks[trackIndex].clips.numItems;j++){var candidate=s.videoTracks[trackIndex].clips[j];if(candidate.projectItem.nodeId===item.nodeId){created=candidate;break;}}
-            if(!created)throw new Error('Premiere не добавил графику на дорожку.');
-            created.end=seconds(args.end);
-            return {name:s.name,nodeId:created.nodeId,path:args.path,start:created.start.seconds,end:created.end.seconds,fingerprint:fingerprint(s),track:trackIndex+1};
-        }catch(e){if(created){try{created.remove(false,true);}catch(ignore){}}if(oldItem){s.videoTracks[trackIndex].overwriteClip(oldItem,oldStart);var restored=s.videoTracks[trackIndex].clips[0];restored.end=seconds(oldEnd);}throw e;}
-    }
-    function addMogrts(args){
-        var s=resolve(args.context),trackIndex=emptyTrack(s),created=[];
-        var audioIndex=-1;for(var ai=s.audioTracks.numTracks-1;ai>=0;ai--)if(s.audioTracks[ai].clips.numItems===0){audioIndex=ai;break;}
-        if(audioIndex<0)throw new Error('Для безопасной вставки MOGRT добавьте пустую звуковую дорожку.');
-        try{
-            for(var i=0;i<args.captions.length;i++){
-                var cap=args.captions[i],clip=s.importMGT(new File(args.path).fsName,seconds(cap.start).ticks,trackIndex,audioIndex);
-                if(!clip)throw new Error('Шаблон не удалось импортировать.');created.push(clip);
-                var comp=clip.getMGTComponent();if(!comp)throw new Error('Шаблон не предоставляет доступных полей.');
-                var param=null;
-                if(args.field.index!==undefined && args.field.index<comp.properties.numItems){var indexed=comp.properties[args.field.index];if(indexed.displayName===args.field.name && /"textEditValue"\s*:/.test(String(indexed.getValue())))param=indexed;}
-                if(!param){var matches=[];for(var j=0;j<comp.properties.numItems;j++){var p=comp.properties[j];if(p.displayName===args.field.name && /"textEditValue"\s*:/.test(String(p.getValue())))matches.push(p);}if(matches.length===1)param=matches[0];}
-                if(!param)throw new Error('Не найдено выбранное текстовое поле MOGRT.');
-                var value=param.getValue();
-                if(typeof value==='string'&&/"textEditValue"\s*:/.test(value)){
-                    value=value.replace(/("textEditValue"\s*:\s*)"(?:\\.|[^"\\])*"/,function(all,prefix){return prefix+stringify(cap.text);});
-                    value=value.replace(/("fontTextRunLength"\s*:\s*)\[[^\]]*\]/,'$1['+cap.text.length+']');
-                    value=value.replace(/("capPropTextRunCount"\s*:\s*)\d+/,function(all,prefix){return prefix+'1';});
-                    if(args.letterCase && args.letterCase!=='original'){
-                        value=value.replace(/("fontFSAllCapsValue"\s*:\s*)\[[^\]]*\]/,'$1[false]');
-                        value=value.replace(/("fontFSSmallCapsValue"\s*:\s*)\[[^\]]*\]/,'$1[false]');
-                    }
-                }else value=cap.text;
-                param.setValue(value,true);clip.end=seconds(cap.end);
-            }
-            return {name:s.name,count:created.length,track:trackIndex+1,fingerprint:fingerprint(s)};
-        }catch(e){for(var k=created.length-1;k>=0;k--){try{created[k].remove(false,true);}catch(ignore){}}for(var ac=s.audioTracks[audioIndex].clips.numItems-1;ac>=0;ac--){try{s.audioTracks[audioIndex].clips[ac].remove(false,true);}catch(ignoreAudio){}}throw e;}
-    }
     return {dispatch:function(method,args) {
         try {
             var result;
@@ -204,18 +138,7 @@ var RussianCaptions = (function () {
             else if(method==='target') result=inspect(true);
             else if(method==='export') result=exportAudio(args);
             else if(method==='apply') result=addCaptions(args);
-            else if(method==='overlay') result=addOverlay(args);
-            else if(method==='mogrts') result=addMogrts(args);
-            else if(method==='chooseMogrt'){var chosen=File.openDialog('Выберите текстовый MOGRT','Motion Graphics Templates:*.mogrt',false);result=chosen?chosen.fsName:null;}
-            else if(method==='chooseTextStyle'){var styleFile=File.openDialog('Выберите экспортированный стиль Premiere','Premiere Text Style:*.prtextstyle',false);result=styleFile?styleFile.fsName:null;}
-            else if(method==='importTextStyle'){
-                var styleProject=project(),styleSource=new File(args.file);
-                if(styleProject.path!==args.projectPath)throw new Error('Активный проект изменился. Выберите стиль для открытого проекта.');
-                if(!styleSource.exists||!/\.prtextstyle$/i.test(styleSource.name))throw new Error('Не найден файл стиля .prtextstyle.');
-                if(!styleProject.importFiles([styleSource.fsName],true,styleProject.rootItem,false))throw new Error('Premiere не смог импортировать стиль. Используйте импорт стиля в панели «Свойства».');
-                result=true;
-            }
-            else if(method==='seek'){var seq=resolve(args.context);seq.setPlayerPosition(seconds(args.time).ticks);result=true;}
+            else if(method==='seek'){var seq=resolve(args.context,true);seq.setPlayerPosition(seconds(args.time).ticks);result=true;}
             else throw new Error('Неизвестная операция.');
             return stringify({ok:true,result:result});
         } catch(e) {return stringify({ok:false,error:String(e.message||e),line:e.line||0});}
