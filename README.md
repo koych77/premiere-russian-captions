@@ -6,7 +6,7 @@
 
 ## Установка и обновление
 
-Сохраните проекты и закройте Premiere. Запустите `RussianCaptions-Setup.exe`. При первой установке потребуется интернет для загрузки модели, около 1,6 ГБ. Если у вас 3.x, переход на версию 4.0 выполняется один раз вручную.
+Сохраните проекты и закройте Premiere. Запустите `RussianCaptions-Setup.exe`. Установщик работает без сети и сохраняет существующие компоненты. На новом ПК при первом открытии панель подготавливает распознавание в фоне. Модель речи и библиотеки занимают около 1,78 ГБ загрузки с разделением голосов. Можно поставить загрузку на паузу и продолжить с сохранённых блоков. Режим «Авто» использует готовые библиотеки NVIDIA, если они есть. При ручном выборе NVIDIA недостающие библиотеки загружаются отдельно перед распознаванием (до 1,15 ГБ). Если у вас 3.x, переход на версию 4.0 выполняется один раз вручную.
 
 Начиная с 4.0 панель проверяет стабильный выпуск при открытии и раз в 30 минут в режиме ожидания. Обновление загружается в фоне с GitHub. Перед запуском проверяются размер и SHA-256. Установка начнётся после выхода из Premiere, без автоматического закрытия приложения. Сведения о проверке и установке записываются в `%LOCALAPPDATA%\Programs\RussianSubtitles\premiere-panel\updates.log`.
 
@@ -49,8 +49,6 @@ Windows → Параметры → Приложения → **Русские с�
 
 Для нового выпуска обнови версию в `release.json`, `CSXS/manifest.xml`, `installer/setup.iss` и `index.html`, затем `RELEASE-NOTES.md`. Создай и отправь тег, например `v4.0.0`. GitHub Actions соберёт установщик и опубликует релиз с постоянной ссылкой на скачивание. Для пробной сборки без публикации запусти workflow вручную на вкладке Actions.
 
-Локальная сборка: Windows x64, Python 3.11, Inno Setup 6.4+. Запусти `python scripts/build.py`, затем `ISCC installer/setup.iss`. Используй чистую папку `build/payload`. Python берётся с python.org, зависимости — из PyPI. модель Whisper загружается установщиком с Hugging Face по закреплённой ревизии и SHA-256. Модели говорящих включены в установщик. сборка загружает их из публичного релиза sherpa-onnx и проверяет SHA-256.
-
-Проверки: `node tests/updater.test.cjs`, `node tests/text-options.test.cjs`, `node tests/cursor-range.test.cjs`, `node tests/word-transfer.test.cjs`, `node tests/output-workflows.test.cjs`, `build/payload/runtime/python.exe tests/test_renderer.py`.
+Для локальной сборки в Windows x64 с Python 3.11 и Inno Setup 6.7.4 запусти `python scripts/build.py --compact` с чистой папкой `build/payload`, затем `python scripts/build_web_setup.py "путь к ISCC.exe"`. Результат появится в `dist/web`. Пакеты Windows закреплены в `installer/windows-wheels.json`, модель Whisper в `release.json` и `installer/model-files.json`. Контрольные суммы проверяются при загрузке.
 
 Оригинальный код — MIT. Сторонние компоненты: [THIRD-PARTY-NOTICES.md](THIRD-PARTY-NOTICES.md).

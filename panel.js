@@ -10,6 +10,7 @@ const stateDir=native?path.join(engine,'premiere-panel'):'';
 if(native)fs.mkdirSync(stateDir,{recursive:true});
 let settings={...C.defaults},context=null,job=null,captions=[],child=null;
 let busy=false,cancelled=false,refreshing=false,view='options',pending=null,dirty=false;
+let preparing=null,paused=false;
 const history=E.createHistory(40);
 const keys=Object.keys(C.defaults);
 function readJSON(file){return JSON.parse(fs.readFileSync(file,'utf8').replace(/^\uFEFF/,''));}
@@ -255,11 +256,64 @@ function runProcess(exe,args,onEvent){
  });
 }
 function newJob(ctx){const id=Date.now()+'-'+require('crypto').randomBytes(3).toString('hex');const name=ctx.name.replace(/[<>:"/\\|?*\x00-\x1f]/g,'_').slice(0,50).replace(/[. ]+$/,'')||'Эпизод';const dir=path.join(path.dirname(ctx.projectPath),'Русские субтитры',name+'-'+id);fs.mkdirSync(dir,{recursive:true});return{id,dir,context:ctx,mode:"captions",offset:0,revision:0};}
+async function ensureSpeech(){
+    if(!native)return;
+    if(preparing)await preparing;
+    if(cancelled)throw Error('Подготовка остановлена.');
+    const runtime=window.CaptionRuntime;
+    const args=runtime.needs(settings);
+    if(!args){$('setup').hidden=true;return;}
+    paused=false;
+    $('setup').hidden=false;
+    $('setup-title').textContent='Подготовка распознавания';
+    $('setup-info').textContent='Проверяю сохранённые файлы…';
+    $('setup-action').textContent='Пауза';
+    $('setup-action').disabled=false;
+    $('setup-progress').removeAttribute('value');
+    let last=Date.now(),bytes=null,speed=0;
+    preparing=runProcess(runtime.bootstrap,args,event=>{
+        if(event.type==='download'){
+            const now=Date.now();
+            if(bytes===null)bytes=event.received;
+            if(now-last>1200){
+                speed=Math.max(0,(event.received-bytes)/(now-last)/1000);
+                last=now;bytes=event.received;
+            }
+            $('setup-title').textContent=event.message;
+            $('setup-progress').value=event.percent;
+            $('setup-info').textContent=Math.floor(event.received/1e6)+' из '+Math.ceil(event.total/1e6)+' МБ · '+event.percent+'%'+(speed?' · '+speed.toFixed(1)+' МБ/с':'');
+            if(busy)phase('Подготовка распознавания',event.percent);
+        }else if(event.type==='status')$('setup-title').textContent=event.message;
+    });
+    try{
+        await preparing;
+        $('setup').hidden=true;
+    }catch(error){
+        $('setup-title').textContent=paused||cancelled?'Загрузка приостановлена':'Подготовка прервана';
+        if(!paused&&!cancelled)$('setup-info').textContent=error.message;
+        $('setup-action').textContent='Продолжить';
+        $('setup-action').disabled=false;
+        throw Error(paused||cancelled?'Загрузка приостановлена.':error.message);
+    }finally{preparing=null;}
+}
+function prepareInBackground(){
+    if(busy||preparing)return;
+    cancelled=false;
+    ensureSpeech().catch(e=>record('prepare',e.message));
+}
+$('setup-action').onclick=()=>{
+    if(preparing){
+        paused=true;$('setup-action').disabled=true;
+        if(child)child.kill();
+    }else prepareInBackground();
+};
 async function transcribe(){
     if(busy||!context||!flush())return;
     let audio,ready=false,warnings=[];
     setBusy(true);
     try{
+        phase('Подготовка распознавания',0);
+        await ensureSpeech();
         phase('Проверяю эпизод',1);
         const inspected=await host('inspect');
         if(contextKey(inspected)!==contextKey(context))throw Error('Активный эпизод сменился. Проверьте его и повторите.');
@@ -457,6 +511,7 @@ window.RussianCaptionsPanel={start:transcribe,refresh,apply,getState:()=>({setti
 restoreSettings();setControls();
 if(native){
     refresh(false);setInterval(()=>refresh(true),1800);window.addEventListener('focus',()=>refresh(true));
+    if(window.CaptionRuntime.needs({device:'auto',speakers:false}))prepareInBackground();
 }else{
     context={projectPath:'demo.prproj',name:'Интервью • Камера 1',duration:128,inPoint:12,outPoint:36,sequenceID:'demo'};
     restoreSettings();setControls();

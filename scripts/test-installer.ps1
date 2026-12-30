@@ -11,11 +11,12 @@ Install-Test
 foreach($f in 'updates-ui.js','updater.js','install-update.ps1','release.json'){
     if(!(Test-Path -LiteralPath (Join-Path $panelRoot $f))){throw "Updater file missing $f"}
 }
-$python = Join-Path $installRoot 'runtime\python.exe'
+$python = Join-Path $installRoot 'bootstrap\python.exe'
 if (!(Test-Path (Join-Path $panelRoot 'CSXS\manifest.xml'))) { throw 'Panel was not installed' }
-& $python "$PSScriptRoot\..\tests\test_renderer.py"
-if ($LASTEXITCODE -ne 0) { throw 'Installed renderer failed' }
-& $python -c 'import sys; from faster_whisper import WhisperModel; WhisperModel(sys.argv[1], device="cpu", compute_type="int8", local_files_only=True); print("Installed ASR model loaded on CPU")' (Join-Path $installRoot 'models\large-v3-turbo')
+if (Test-Path (Join-Path $installRoot 'models\large-v3-turbo\model.bin')) { throw 'Installer unexpectedly downloaded a model' }
+& $python (Join-Path $installRoot 'prepare.py') --base --speakers --voices
+if ($LASTEXITCODE -ne 0) { throw 'First setup failed' }
+& $python -c 'import sys,runpy; runpy.run_path(sys.argv[1])["configure_runtime"](); from faster_whisper import WhisperModel; WhisperModel(sys.argv[2], device="cpu", compute_type="int8", local_files_only=True); print("Installed ASR model loaded on CPU")' (Join-Path $installRoot 'transcribe.py') (Join-Path $installRoot 'models\large-v3-turbo')
 if ($LASTEXITCODE -ne 0) { throw 'Installed ASR model failed' }
 & $python "$PSScriptRoot\..\tests\test_speaker_runtime.py" $installRoot
 if ($LASTEXITCODE -ne 0) { throw 'Installed speaker runtime failed' }

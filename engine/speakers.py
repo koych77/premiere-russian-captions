@@ -1,4 +1,5 @@
 """Local speaker turns; no account, audio upload or network requests."""
+import os
 from pathlib import Path
 
 
@@ -13,14 +14,21 @@ def detect_turns(source, model_dir=None, progress=None, count=-1):
     config = sherpa_onnx.OfflineSpeakerDiarizationConfig(
         segmentation=sherpa_onnx.OfflineSpeakerSegmentationModelConfig(
             pyannote=sherpa_onnx.OfflineSpeakerSegmentationPyannoteModelConfig(
-                model=str(segmentation)), num_threads=2),
+                model=segmentation.name), num_threads=2),
         embedding=sherpa_onnx.SpeakerEmbeddingExtractorConfig(
-            model=str(embedding), num_threads=2),
+            model=embedding.name, num_threads=2),
         clustering=sherpa_onnx.FastClusteringConfig(num_clusters=count, threshold=0.5),
         min_duration_on=0.2, min_duration_off=0.3)
-    if not config.validate():
-        raise RuntimeError('Не удалось загрузить модели разделения говорящих.')
-    diarizer = sherpa_onnx.OfflineSpeakerDiarization(config)
+    # The native loader accepts ASCII paths only on some Windows systems.
+    # Only the dedicated recognition process enters this directory.
+    original = Path.cwd()
+    try:
+        os.chdir(folder)
+        if not config.validate():
+            raise RuntimeError('Не удалось загрузить модели разделения говорящих.')
+        diarizer = sherpa_onnx.OfflineSpeakerDiarization(config)
+    finally:
+        os.chdir(original)
     samples = decode_audio(str(source), sampling_rate=diarizer.sample_rate)
     if not len(samples):
         return []

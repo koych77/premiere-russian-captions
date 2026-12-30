@@ -45,21 +45,22 @@ jobs:
           if ($LASTEXITCODE -ne 0) { throw 'Recognition flow tests failed' }
           python tests/test_speakers.py
           if ($LASTEXITCODE -ne 0) { throw 'Speaker assignment tests failed' }
-      - name: Build portable runtime
-        run: python scripts/build.py
-      - name: Test renderer
-        run: build/payload/runtime/python.exe tests/test_renderer.py
-      - name: Test speaker runtime
-        run: build/payload/runtime/python.exe tests/test_speaker_runtime.py build/payload
+          node tests/runtime.test.cjs
+          if ($LASTEXITCODE -ne 0) { throw 'Component selection failed' }
+          python tests/test_prepare.py
+          if ($LASTEXITCODE -ne 0) { throw 'Download recovery failed' }
+      - name: Build compact runtime
+        run: python scripts/build.py --compact
       - name: Compile installer
         shell: pwsh
         run: |
           $compiler = 'C:\Program Files (x86)\Inno Setup 6\ISCC.exe'
           if (!(Test-Path $compiler)) { throw 'Inno Setup compiler is missing on runner' }
-          & $compiler installer/setup.iss
+          python scripts/build_web_setup.py $compiler
           if ($LASTEXITCODE -ne 0) { throw 'Installer compilation failed' }
+          Copy-Item dist/web/RussianCaptions-Setup.exe dist/RussianCaptions-Setup.exe
           $file = Get-Item dist/RussianCaptions-Setup.exe
-          if ($file.Length -ge 2GB) { throw 'Installer exceeds GitHub asset size limit' }
+          if ($file.Length -ge 25MB) { throw 'Unexpectedly large installer' }
           $hash = (Get-FileHash $file.FullName -Algorithm SHA256).Hash.ToLower()
           "$hash  RussianCaptions-Setup.exe" | Set-Content dist/SHA256SUMS.txt -Encoding ascii
       - name: Verify clean installation, upgrade and uninstall
@@ -68,12 +69,15 @@ jobs:
       - uses: actions/upload-artifact@v4
         with:
           name: RussianCaptions-Windows
-          path: dist/*
+          path: |
+            dist/RussianCaptions-Setup.exe
+            dist/SHA256SUMS.txt
       - name: Publish release
         if: startsWith(github.ref, 'refs/tags/')
         env:
           GH_TOKEN: ${{ github.token }}
         shell: pwsh
         run: |
+          if (gh release view '${{ github.ref_name }}' --json tagName) { Write-Output 'Release already published'; exit 0 }
           gh release create '${{ github.ref_name }}' dist/RussianCaptions-Setup.exe dist/SHA256SUMS.txt --title 'Русские субтитры ${{ github.ref_name }}' --notes-file RELEASE-NOTES.md --verify-tag
           if ($LASTEXITCODE -ne 0) { throw 'Release publication failed' }

@@ -16,7 +16,7 @@ PANEL_FILES = ['index.html', 'style.css', 'core.js', 'editor-state.js', 'panel.j
                'runtime.js', 'release.json', 'updater.js', 'updates-ui.js', 'install-update.ps1']
 
 
-def build(existing_packages=None):
+def build(existing_packages=None, compact=False):
     if sys.version_info[:2] != (3, 11) or sys.platform != 'win32':
         raise RuntimeError('Build with 64-bit Python 3.11 on Windows')
     stage = ROOT / 'build' / 'payload'
@@ -29,7 +29,7 @@ def build(existing_packages=None):
         shutil.copy2(ROOT / name, panel / name)
     for name in ['lib', 'presets', 'CSXS']:
         shutil.copytree(ROOT / name, panel / name)
-    for name in ['transcribe.py', 'speakers.py', 'render_video.py']:
+    for name in ['transcribe.py', 'speakers.py', 'render_video.py', 'prepare.py']:
         shutil.copy2(ROOT / 'engine' / name, stage / name)
     for name in ['README.md', 'LICENSE', 'THIRD-PARTY-NOTICES.md']:
         shutil.copy2(ROOT / name, stage / name)
@@ -45,24 +45,30 @@ def build(existing_packages=None):
     with zipfile.ZipFile(archive) as z:
         z.extractall(runtime)
     (runtime / 'python311._pth').write_text('python311.zip\n.\nLib/site-packages\nimport site\n')
+    shutil.copy2(Path(os.environ['WINDIR']) / 'System32' / 'msvcp140.dll', runtime)
+    shutil.copytree(runtime, stage / 'bootstrap')
+    shutil.copy2(ROOT / 'licenses' / '3D-Speaker-LICENSE', stage)
+    shutil.copy2(ROOT / 'installer' / 'windows-wheels.json', stage)
+    config = json.loads((ROOT / 'release.json').read_text(encoding='utf-8-sig'))
+    files = json.loads((ROOT / 'installer' / 'model-files.json').read_text(encoding='utf-8-sig'))
+    for item in files:
+        item['url'] = f"https://huggingface.co/{config['modelRepository']}/resolve/{config['modelRevision']}/{item['name']}"
+    (stage / 'model-files.json').write_text(json.dumps(files), encoding='utf-8')
+    if compact:
+        return
     packages = runtime / 'Lib' / 'site-packages'
     if existing_packages:
         shutil.copytree(existing_packages, packages, ignore=shutil.ignore_patterns('__pycache__', 'pip', 'pip-*', 'setuptools', 'setuptools-*', '_distutils_hack', 'pkg_resources', 'distutils-precedence.pth'))
     else:
         subprocess.run([sys.executable, '-m', 'pip', 'install', '--only-binary=:all:', '--no-compile',
                         '--target', str(packages), '-r', str(ROOT / 'installer' / 'requirements.lock')], check=True)
-    # App-local MSVC runtime; Python ships vcruntime, CTranslate2 needs msvcp.
-    msvc = Path(os.environ['WINDIR']) / 'System32' / 'msvcp140.dll'
-    shutil.copy2(msvc, runtime / msvc.name)
     subprocess.run([str(runtime / 'python.exe'), '-I', '-c',
                     'import av,ctranslate2,faster_whisper,numpy,sherpa_onnx;print("Portable runtime OK")'], check=True)
     from speaker_models import prepare
     prepare(stage / 'models' / 'speakers', ROOT / 'build' / 'speakers')
-    config = json.loads((ROOT / 'release.json').read_text(encoding='utf-8-sig'))
-    files = json.loads((ROOT / 'installer' / 'model-files.json').read_text(encoding='utf-8-sig'))
     statements = []
     for item in files:
-        url = f"https://huggingface.co/{config['modelRepository']}/resolve/{config['modelRevision']}/{item['name']}"
+        url = item['url']
         statements.append(f"  EnsureModelFile('{item['name']}', '{url}', '{item['sha256']}');")
     (ROOT / 'build' / 'model-downloads.iss').write_text('\n'.join(statements), encoding='utf-8')
     print('Payload ready:', stage)
@@ -71,5 +77,6 @@ def build(existing_packages=None):
 if __name__ == '__main__':
     parser = argparse.ArgumentParser()
     parser.add_argument('--existing-packages', type=Path)
+    parser.add_argument('--compact', action='store_true')
     args = parser.parse_args()
-    build(args.existing_packages)
+    build(args.existing_packages, args.compact)

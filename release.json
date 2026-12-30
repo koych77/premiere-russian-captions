@@ -1,5 +1,5 @@
 {
-  "version": "4.0.1",
+  "version": "4.0.2",
   "repository": "koych77/premiere-russian-captions",
   "asset": "RussianCaptions-Setup.exe",
   "modelRepository": "mobiuslabsgmbh/faster-whisper-large-v3-turbo",

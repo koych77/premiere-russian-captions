@@ -22,10 +22,16 @@ def configure_runtime():
     # Embedded Python uses python311._pth and omits the script's directory.
     if str(BASE) not in sys.path:
         sys.path.insert(0, str(BASE))
+    for name in ('base', 'speakers', 'cuda'):
+        folder = BASE / 'packs' / name
+        if (folder / '.complete').exists() and str(folder) not in sys.path:
+            sys.path.append(str(folder))
     os.environ['HF_HUB_OFFLINE'] = '1'
     os.environ['HF_HUB_DISABLE_TELEMETRY'] = '1'
-    portable = BASE / 'runtime' / 'Lib' / 'site-packages' / 'nvidia'
-    nvidia = portable if portable.exists() else BASE / 'venv' / 'Lib' / 'site-packages' / 'nvidia'
+    candidates = [BASE / name / 'Lib' / 'site-packages' / 'nvidia' for name in ('runtime', 'venv')]
+    candidates.append(BASE / 'packs' / 'cuda' / 'nvidia')
+    nvidia = next((p for p in candidates if (p/'cublas/bin/cublas64_12.dll').exists() and
+                   (p/'cudnn/bin/cudnn64_9.dll').exists()), candidates[-1])
     for directory in sorted(nvidia.glob('*/bin')):
         os.environ['PATH'] = str(directory) + os.pathsep + os.environ['PATH']
         DLL_HANDLES.append(os.add_dll_directory(str(directory)))
@@ -115,7 +121,7 @@ def transcribe(source, output_dir, device='auto', width=32, language='ru', speak
     actual_device = device
     if device == 'auto':
         try:
-            actual_device = 'cuda' if ctranslate2.get_cuda_device_count() else 'cpu'
+            actual_device = 'cuda' if DLL_HANDLES and ctranslate2.get_cuda_device_count() else 'cpu'
         except (RuntimeError, OSError):
             actual_device = 'cpu'
     # Whisper can fail while iterating segments. Restart with empty results.

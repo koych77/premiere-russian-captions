@@ -4,7 +4,7 @@ const source=fs.readFileSync(path.join(__dirname,'../panel.js'),'utf8');
 const code=source.slice(source.indexOf('async function transcribe(){'),source.indexOf('async function apply(){'));
 function fixture(autoAdd=true,fail=false){
  const ctx={projectPath:'C:/test.prproj',sequenceID:'test',duration:12,inPoint:2,outPoint:10},old={id:'old'},args=[],events=[],errors=[];
- const env={C,path,root:'C:/panel',engine:'C:/engine',python:'python',busy:false,cancelled:false,job:old,captions:[],context:ctx,view:'options',dirty:false,phase:()=>{},grouping:()=>'',flush:()=>true,validRange:c=>c.outPoint>c.inPoint,settings:{...C.defaults,autoAdd},history:{clear:()=>{}},contextKey:c=>c.projectPath+'|'+c.sequenceID,
+ const env={C,path,root:'C:/panel',engine:'C:/engine',python:'python',busy:false,cancelled:false,job:old,captions:[],context:ctx,view:'options',dirty:false,ensureSpeech:async()=>{},phase:()=>{},grouping:()=>'',flush:()=>true,validRange:c=>c.outPoint>c.inPoint,settings:{...C.defaults,autoAdd},history:{clear:()=>{}},contextKey:c=>c.projectPath+'|'+c.sequenceID,
  readJSON:()=>({segments:[{words:[{word:'Привет',start:.2,end:.7,speaker:0},{word:'всем',start:.8,end:1.1,speaker:0},{word:'Здравствуйте',start:1.2,end:1.8,speaker:1}]}]}),
  newJob:context=>({id:'new',dir:'C:/new',context}),setBusy:value=>env.busy=value,$:()=>({value:0}),status:(text,error)=>{if(error)errors.push(text);},
  saveJob:()=>{},renderEditor:()=>{},host:async method=>{events.push(method);return ctx;},fs:{existsSync:()=>true,unlinkSync:()=>{}},

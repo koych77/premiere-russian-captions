@@ -1,4 +1,9 @@
 *{box-sizing:border-box}
+#setup{padding-bottom:10px;font-size:12px;overflow-wrap:anywhere}
+#setup>div:first-child{display:flex;align-items:center;justify-content:space-between;gap:6px}
+#setup-action{min-height:26px;flex:none;font-size:12px}
+#setup progress{display:block;width:100%;height:5px;margin:7px 0;accent-color:var(--accent)}
+#setup-info{color:var(--muted);font-variant-numeric:tabular-nums}
 :root{color-scheme:dark;--bg:#202124;--panel:#292b30;--ink:#f3f4f8;--muted:#b0b3bf;--edge:#393b42;--soft:#303239;--accent:#a7bbff;--blue:#91aeff;--pad:15px;--h:32px;--gap:12px;font:13px/1.35 "Segoe UI",Arial,sans-serif;color:var(--ink);background:var(--bg)}
 [hidden]{display:none!important}body{margin:0;height:100vh;display:flex;flex-direction:column;overflow:hidden}
 button,select,input,textarea{font:inherit;min-width:0;color:inherit;border-radius:6px;border:1px solid transparent;background:var(--soft);outline:0}
