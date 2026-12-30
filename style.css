@@ -9,7 +9,7 @@ button:disabled{opacity:.44;cursor:default}input:focus-visible,button:focus-visi
 svg{fill:none;stroke:currentColor;stroke-linecap:round;stroke-linejoin:round;stroke-width:1.7;width:17px;height:17px;flex:none}
 header,.title,.sequence,.row,.tools,h2,.auto,.pair,#notice{display:flex;align-items:center;gap:9px}
 header{padding:10px var(--pad);min-height:50px;border-bottom:1px solid var(--edge);flex:none}
-.title{margin-right:auto}.title svg{color:var(--accent);width:23px;height:23px;stroke-width:2.1}
+.title{margin-right:auto;min-width:0}.title h1{overflow:hidden;text-overflow:ellipsis;white-space:nowrap}.release-id{font-size:11px;color:#a9b1bc;flex:none;font-variant-numeric:tabular-nums}.title svg{color:var(--accent);width:23px;height:23px;stroke-width:2.1}
 h1,h2,h3,p{margin:0}h1{font-size:16px;font-weight:600;letter-spacing:-.3px}h2{font-size:14px;font-weight:600;margin-bottom:10px}
 h2 svg{color:var(--accent);height:16px;width:16px}h3{font-size:15px;font-weight:600}
 .icon{background:none;color:var(--muted);padding:4px;width:28px;min-height:28px;flex:none}

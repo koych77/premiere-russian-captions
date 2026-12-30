@@ -1,4 +1,4 @@
-﻿#define Version "4.0.0"
+﻿#define Version "4.0.1"
 [Setup]
 AppId={{717FF47B-70D2-4971-8D98-139B84A08AA5}
 AppName=Русские субтитры для Premiere
@@ -58,8 +58,11 @@ begin
   Result := not DownloadPage.AbortedByUser;
 end;
 
+#include "..\installer\wait-premiere.iss"
+
 procedure InitializeWizard;
 begin
+  InitPremiereWait;
   DownloadPage := CreateDownloadPage('Подготовка русского распознавания',
     'Первая установка: загрузка модели (1,6 ГБ). После установки распознавание работает без интернета.', @OnDownloadProgress);
   WizardForm.FinishedLabel.Caption := 'Готово! Открой Premiere: Окно → Расширения → Русские субтитры.';
@@ -75,19 +78,10 @@ begin
 end;
 
 function PrepareToInstall(var NeedsRestart: Boolean): String;
-var Code: Integer;
 begin
   Result := '';
-  if not Exec(ExpandConstant('{sys}\WindowsPowerShell\v1.0\powershell.exe'),
-    '-NoProfile -NonInteractive -Command "if (Get-Process -Name ''Adobe Premiere Pro'' -ErrorAction SilentlyContinue) { exit 1 } else { exit 0 }"',
-    '', SW_HIDE, ewWaitUntilTerminated, Code) then begin
-    Result := 'Не удалось проверить, закрыт ли Premiere. Повтори установку.';
-    exit;
-  end;
-  if Code <> 0 then begin
-    Result := 'Сохрани проекты и закрой Adobe Premiere Pro, затем нажми «Повторить». Установщик не закрывает программу автоматически.';
-    exit;
-  end;
+  Result := WaitForPremiere;
+  if Result <> '' then exit;
   DownloadPage.Clear;
   try
     #include "..\build\model-downloads.iss"
